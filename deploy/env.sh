@@ -37,9 +37,21 @@ require_free_port() {
 	fi
 }
 
+# Identifies the database in use, to tell whether the importer replaced it.
+stamp() { stat -c %Y "$DATA/shows.db" 2>/dev/null || echo none; }
+
+# The importer keeps the database it replaced. Put that one back.
+restore_database() {
+	[ -f "$DATA/shows.db.prev" ] || return 0
+	mv -f "$DATA/shows.db.prev" "$DATA/shows.db"
+	echo "previous database restored" >&2
+}
+
+# The server answers, and a search finds something.
 healthy() {
 	for _ in $(seq 30); do
-		curl -fs http://127.0.0.1:8090/health >/dev/null && return 0
+		curl -fs http://127.0.0.1:8090/health >/dev/null &&
+			curl -fs "http://127.0.0.1:8090/search?term=news&limit=1" | grep -q feedUrl && return 0
 		sleep 1
 	done
 	return 1

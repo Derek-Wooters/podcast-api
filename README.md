@@ -96,6 +96,9 @@ such as `collectionId`, will not work without changes. `artworkUrl600` is whatev
 gives, so it may not be 600 pixels. There are no CORS headers, so a web page on another domain
 cannot read the results.
 
+Shows that Podcast Index lists with an `http://` address are left out, unless their host is known to
+serve feeds over `https` too. Those hosts are listed in `importer/hosts.go`.
+
 Errors are JSON with a `message`:
 
 | Status | Meaning |
@@ -103,7 +106,7 @@ Errors are JSON with a `message`:
 | 400 | `term` is too long, or `limit` is not a positive number |
 | 429 | Too many searches. While banned, `Retry-After` gives the seconds left |
 | 500 | The search failed; see the logs |
-| 503 | Too many searches are running at once |
+| 503 | Too many searches are running at once, or the search took longer than 3 seconds |
 
 ### `GET /health`
 
@@ -131,10 +134,15 @@ for the local network above. Bans are logged with the address.
 To install newer code:
 
     ~/podcast-api/deploy/deploy.sh          # code changes
-    ~/podcast-api/deploy/deploy.sh --data   # also rebuild the database
+    ~/podcast-api/deploy/deploy.sh --data   # also fetch new data and rebuild the database
 
-`deploy.sh` pulls, tests, builds and restarts, and puts the previous version back if the new one is
-not healthy. New data is fetched every Sunday at 03:00.
+`deploy.sh` pulls, tests, builds and restarts. If the new code needs a different database format, it
+rebuilds the database first, while the old server keeps running. If the new version is not healthy,
+the previous version and database are put back.
+
+New data is fetched every Sunday at 03:00. The database it replaces is kept as
+`data/shows.db.prev` until the next rebuild, and is put back if the server does not work with the
+new one.
 
 ## Troubleshooting
 
@@ -143,6 +151,7 @@ not healthy. New data is fetched every Sunday at 03:00.
 
 - **`something else is already using port 8090`**: stop the other program. The port is fixed in the
   deploy scripts.
+- **`database has format N but this version needs M`**: run `deploy/deploy.sh`, which rebuilds it.
 - **The build stops partway**: check free disk space with `df -h ~`, then run setup again.
 - **`only N shows, need at least 3000000`**: the download was incomplete or the data changed. The
   old database is kept.
@@ -176,7 +185,8 @@ Needs Go 1.21 or newer, which fetches the toolchain named in `go.mod`.
     go test ./...
     PODCAST_DB=$PWD/data/shows.db go test -v -run TestQuality ./search   # real searches
 
-Restart the server after the importer replaces the database.
+Restart the server after the importer replaces the database. After changing what the importer
+writes, raise `Version` in `format/format.go`, so that deploys rebuild the database.
 
 GitHub Actions can run these checks, but only if you turn them on. In your repository, add a
 variable named `CI_ENABLED` with the value `true` under Settings, Secrets and variables, Actions,

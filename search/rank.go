@@ -6,16 +6,21 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
 
-// split lowercases text, removes accents and breaks it into words, the same way the index does.
+// split lowercases text and breaks it into words the same way the index does. Accents are removed
+// from Latin letters only: in other scripts the index keeps marked letters such as й, が and 한 whole.
 func split(text string) []string {
 	var b strings.Builder
-	for _, r := range norm.NFD.String(strings.ToLower(text)) {
+	for _, r := range norm.NFC.String(strings.ToLower(text)) {
 		switch {
-		case unicode.Is(unicode.Mn, r):
+		case r >= 0x0300 && r <= 0x036F: // an accent that does not combine with its letter
+		case unicode.Is(unicode.Latin, r):
+			base, _ := utf8.DecodeRuneInString(norm.NFD.String(string(r)))
+			b.WriteRune(base)
 		case unicode.IsLetter(r) || unicode.IsNumber(r):
 			b.WriteRune(r)
 		default:

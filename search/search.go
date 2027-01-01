@@ -12,6 +12,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"podcast_api/format"
 )
 
 const (
@@ -54,6 +56,10 @@ func Open(path string) (*Searcher, error) {
 	if err := connect(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("%s is not a search database: %w", path, err)
+	}
+	if err := format.Check(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &Searcher{db: db, built: info.ModTime(), now: time.Now}, nil
 }

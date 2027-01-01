@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/text/unicode/norm"
 
 	"podcast_api/importer"
 )
@@ -89,6 +92,7 @@ func TestSearchRanking(t *testing.T) {
 		{"against the rules", "Against the Rules: Blockers Companion Podcast"},
 		{"dan barreiro", "Dan Barreiro"},
 		{"dan barreir", "Dan Barreiro"},
+		{"dan b", "Dan Barreiro"},
 		{"  DAN, Barreiro! ", "Dan Barreiro"},
 		{"dan barriero", "Dan Barreiro"},  // swapped letters
 		{"dan barreiroo", "Dan Barreiro"}, // extra letter
@@ -99,6 +103,33 @@ func TestSearchRanking(t *testing.T) {
 		got := titles(t, s, c.query, 10)
 		if len(got) == 0 || got[0] != c.first {
 			t.Errorf("%q: got %v, want %q first", c.query, got, c.first)
+		}
+	}
+}
+
+// The index has its own rules for splitting text, and a query split differently finds nothing.
+func TestSearchFindsEveryScript(t *testing.T) {
+	names := []string{
+		"꺼림칙한 이야기",
+		"ガクの聞いて損はない話",
+		"お金の学びラジオ",
+		"हिन्दी कहानियाँ",
+		"ชีวิตเปี่ยมสุขทุกวัน",
+		"مقالات الرأي",
+		"Польське радіо для України",
+		"Ελληνικά Νέα",
+		"Tiếng Việt",
+	}
+	var shows []fixture
+	for _, n := range names {
+		shows = append(shows, fixture{n, "A", "", 5, 10, day})
+	}
+	s := open(t, shows)
+	for _, n := range names {
+		for form, query := range map[string]string{"composed": norm.NFC.String(n), "decomposed": norm.NFD.String(n)} {
+			if got := titles(t, s, query, 10); !slices.Equal(got, []string{n}) {
+				t.Errorf("%s %q: got %q", form, n, got)
+			}
 		}
 	}
 }
@@ -160,6 +191,25 @@ func TestCount(t *testing.T) {
 func TestOpenRejectsMissingDatabase(t *testing.T) {
 	if _, err := Open(filepath.Join(t.TempDir(), "none.db")); err == nil {
 		t.Fatal("want error")
+	}
+}
+
+func TestOpenRejectsOtherFormats(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shows.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// As built before versions were recorded.
+	if _, err := db.Exec("CREATE TABLE shows (id INTEGER PRIMARY KEY); CREATE VIRTUAL TABLE shows_fts USING fts5(title)"); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Open(path); err == nil {
+		s.Close()
+		t.Error("opened a database in an old format")
+	} else if !strings.Contains(err.Error(), "format 0") {
+		t.Errorf("unhelpful error: %v", err)
 	}
 }
 

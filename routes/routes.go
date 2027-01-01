@@ -3,6 +3,7 @@ package routes
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
@@ -17,6 +18,7 @@ const (
 	defaultLimit  = 50 // Apple's default
 	maxLimit      = 200
 	maxTermLength = 200
+	searchTimeout = 3 * time.Second
 )
 
 // Searcher is what the routes need from the search database.
@@ -72,12 +74,18 @@ func searchShows(s Searcher, logTerms bool) gin.HandlerFunc {
 			limit = min(n, maxLimit)
 		}
 
-		shows, err := s.Search(c.Request.Context(), term, limit)
+		ctx, cancel := context.WithTimeout(c.Request.Context(), searchTimeout)
+		defer cancel()
+		shows, err := s.Search(ctx, term, limit)
 		if err != nil {
 			if logTerms {
 				log.Printf("search %q: %v", term, err)
 			} else {
 				log.Printf("search failed: %v", err)
+			}
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				c.JSON(http.StatusServiceUnavailable, gin.H{"message": "search took too long"})
+				return
 			}
 			c.JSON(http.StatusInternalServerError, gin.H{"message": "search failed"})
 			return

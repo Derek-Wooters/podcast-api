@@ -2,9 +2,11 @@ package routes
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"podcast_api/search"
@@ -86,6 +88,26 @@ func TestSearchesRunningAtOnceAreLimited(t *testing.T) {
 			t.Errorf("running search: status = %d", code)
 		}
 	}
+}
+
+type stuck struct{ fake }
+
+func (*stuck) Search(ctx context.Context, _ string, _ int) ([]search.Show, error) {
+	<-ctx.Done()
+	return nil, fmt.Errorf("search index: %w", ctx.Err())
+}
+
+func TestSlowSearchesAreStopped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) { // its clock skips ahead, so this does not really wait
+		start := time.Now()
+		code := from(New(&stuck{}, false), "127.0.0.1:1000", "", "/search?term=a")
+		if code != http.StatusServiceUnavailable {
+			t.Errorf("status = %d", code)
+		}
+		if took := time.Since(start); took != searchTimeout {
+			t.Errorf("stopped after %s, want %s", took, searchTimeout)
+		}
+	})
 }
 
 func TestAnExtraProxyMayNameTheCaller(t *testing.T) {

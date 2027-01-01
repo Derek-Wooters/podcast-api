@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"podcast_api/format"
 	"podcast_api/importer"
 )
 
@@ -19,7 +20,15 @@ func main() {
 	minShows := flag.Int("min-shows", 3_000_000, "refuse to replace the database with fewer shows than this")
 	skipDownload := flag.Bool("skip-download", false, "use the archive already in the data directory")
 	force := flag.Bool("force", false, "rebuild even if the download has not changed")
+	check := flag.Bool("check", false, "only report whether the database exists and has the format this version needs")
 	flag.Parse()
+
+	if *check {
+		if err := format.CheckFile(filepath.Join(*dir, "shows.db")); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()

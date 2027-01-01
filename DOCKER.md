@@ -33,21 +33,21 @@ in the README.
 
 Code:
 
-    git pull && docker compose up -d --build
+    git pull && ./docker-setup.sh
+
+If the new code needs a different database format, this rebuilds the database while the old server
+keeps running. If the new version is not healthy, the previous image and database are put back.
 
 Data, every Sunday at 03:00. Add this line with `sudo crontab -e` (or `crontab -e` if your user is
 in the `docker` group), with the full path of your clone:
 
-    0 3 * * 0 cd /home/you/podcast-api && (docker compose run --rm -T importer && docker compose restart server) 2>&1 | logger -t podcast-update
+    0 3 * * 0 /home/you/podcast-api/docker-update.sh 2>&1 | logger -t podcast-update
 
 Read the results with `journalctl -t podcast-update`. Restarting the server clears any bans.
 
-The importer skips the build when the download has not changed. After a change to indexing or
-ordering, update the code as above, then force a rebuild:
-
-    docker compose run --rm importer importer -data /data --force && docker compose restart server
-
-The first `importer` is the Compose service and the second is the program in it.
+The build is skipped when the download has not changed. To rebuild anyway, run
+`./docker-update.sh --force`. The database it replaces is kept as `shows.db.prev` until the next
+rebuild, and is put back if the server does not work with the new one.
 
 ## Logs
 
@@ -74,7 +74,8 @@ From a second clone, to use the data you already have:
 
 These only apply when there is no `.env` yet; after that, edit the file.
 
-The server only reads `data/`. To switch over for good, stop the systemd units first:
+The server only reads `data/`, but `docker-setup.sh` rebuilds a shared database whose format does
+not match. Keep both clones on the same version. To switch over for good, stop the systemd units first:
 
     systemctl --user disable --now podcast-api podcast-api-update.timer
 
@@ -101,5 +102,5 @@ To check it, search once from another device through Tailscale and run
 
 - On Linux, the server and caller addresses have been tried through `tailscale serve`, not Funnel.
 - The weekly update job and the memory limits have not been through a scheduled run.
-- Unlike `deploy.sh`, there are no tests before a restart and no automatic rollback.
+- Unlike `deploy.sh`, no tests are run before a restart.
 - Nothing publishes a prebuilt image, and CI does not build one.

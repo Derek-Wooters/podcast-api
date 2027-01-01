@@ -3,10 +3,13 @@ package importer
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"podcast_api/format"
 )
 
 type row struct {
@@ -93,6 +96,35 @@ func TestBuildKeepsOnlyUsableShows(t *testing.T) {
 	}
 }
 
+func TestBuildChangesKnownHostsToHTTPS(t *testing.T) {
+	dump := writeDump(t, []row{
+		good("http://feeds.feedburner.com/a?x=http://y"),
+		good("http://Feeds.FeedBurner.com/b"),
+		good("http://feeds.feedburner.com/listed-twice"),
+		good("https://feeds.feedburner.com/listed-twice"),
+		good("http://feeds.feedburner.com.example.com/c"),
+		good("http://example.com/feeds.feedburner.com/d"),
+		good("http://feeds.feedburner.com"),
+	})
+	out := filepath.Join(t.TempDir(), "shows.db")
+	if _, err := Build(context.Background(), dump, out, 1); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var got string
+	if err := db.QueryRow("SELECT group_concat(feed_url, ' ') FROM (SELECT feed_url FROM shows ORDER BY feed_url)").Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	want := "https://Feeds.FeedBurner.com/b https://feeds.feedburner.com/a?x=http://y https://feeds.feedburner.com/listed-twice"
+	if got != want {
+		t.Errorf("kept %s\nwant %s", got, want)
+	}
+}
+
 func TestBuildKeepsExistingDatabaseWhenTooFewShows(t *testing.T) {
 	dump := writeDump(t, []row{good("https://example.com/ok")})
 	out := filepath.Join(t.TempDir(), "shows.db")
@@ -111,13 +143,27 @@ func TestBuildKeepsExistingDatabaseWhenTooFewShows(t *testing.T) {
 	}
 }
 
-func TestBuildReplacesExistingDatabase(t *testing.T) {
-	dump := writeDump(t, []row{good("https://example.com/ok")})
+func TestBuildKeepsThePreviousDatabase(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "shows.db")
-	for range 2 {
-		if _, err := Build(context.Background(), dump, out, 1); err != nil {
+	rows := []row{}
+	for i := 1; i <= 3; i++ {
+		rows = append(rows, good(fmt.Sprintf("https://example.com/%d", i)))
+		if _, err := Build(context.Background(), writeDump(t, rows), out, 1); err != nil {
 			t.Fatal(err)
 		}
+		if got := count(t, out, "SELECT count(*) FROM shows"); got != i {
+			t.Errorf("build %d: %d shows", i, got)
+		}
+		if i == 1 {
+			if _, err := os.Stat(PreviousPath(out)); !os.IsNotExist(err) {
+				t.Error("first build left a backup")
+			}
+		} else if got := count(t, PreviousPath(out), "SELECT count(*) FROM shows"); got != i-1 {
+			t.Errorf("build %d: backup has %d shows", i, got)
+		}
+	}
+	if err := format.CheckFile(out); err != nil {
+		t.Error(err)
 	}
 }
 

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"podcast_api/format"
 )
 
 // maxDescription is how many characters of each description are kept for searching.
@@ -42,12 +44,16 @@ const schema = `CREATE TABLE shows (
 // stop after the best few hundred instead of sorting every match.
 //
 // The dump marks "not a duplicate" with an empty string and stores some itunesId values as text.
-const copyShows = `INSERT INTO shows
-SELECT NULL, url, trim(title), trim(itunesAuthor), trim(itunesOwnerName), imageUrl,
+//
+// An http:// address is kept only for httpsHosts, and only if the show is not also listed with https.
+var copyShows = `INSERT INTO shows
+SELECT NULL, iif(url LIKE 'http://%', 'https://' || substr(url, 8), url), trim(title), trim(itunesAuthor), trim(itunesOwnerName), imageUrl,
 	substr(description, 1, ?), coalesce(popularityScore, 0), episodeCount,
 	coalesce(newestItemPubdate, 0), language, CAST(coalesce(itunesId, 0) AS INTEGER)
-FROM dump.podcasts
-WHERE url LIKE 'https://%'
+FROM dump.podcasts AS p
+WHERE (url LIKE 'https://%' OR url LIKE 'http://%'
+		AND lower(substr(url, 8, instr(substr(url, 8), '/') - 1)) IN (` + quotedHosts() + `)
+		AND NOT EXISTS (SELECT 1 FROM dump.podcasts WHERE url = 'https://' || substr(p.url, 8)))
 	AND trim(title) <> ''
 	AND episodeCount > 0
 	AND dead = 0
@@ -62,7 +68,7 @@ ORDER BY coalesce(popularityScore, 0) DESC,
 var indexStatements = []string{
 	`CREATE VIRTUAL TABLE shows_fts USING fts5(title, author, owner, description,
 		content='shows', content_rowid='id',
-		tokenize='unicode61 remove_diacritics 2', prefix='2 3 4')`,
+		tokenize='unicode61 remove_diacritics 2', prefix='1 2 3 4')`,
 	`INSERT INTO shows_fts(shows_fts) VALUES ('rebuild')`,
 	`CREATE VIRTUAL TABLE temp.vocab USING fts5vocab(main, shows_fts, col)`,
 	`CREATE TABLE words (term TEXT PRIMARY KEY, docs INTEGER NOT NULL) WITHOUT ROWID`,
@@ -71,7 +77,8 @@ var indexStatements = []string{
 }
 
 // Build writes the search database to outPath from the dump at dumpPath and returns the number
-// of shows kept. It replaces outPath only if at least minShows were kept.
+// of shows kept. It replaces outPath only if at least minShows were kept, and then keeps the old
+// database as PreviousPath(outPath).
 func Build(ctx context.Context, dumpPath, outPath string, minShows int) (int, error) {
 	// ATTACH would silently create an empty database for a missing file.
 	if _, err := os.Stat(dumpPath); err != nil {
@@ -83,6 +90,11 @@ func Build(ctx context.Context, dumpPath, outPath string, minShows int) (int, er
 	}
 	defer os.Remove(tmp) // no-op once renamed
 
+	// The one from before last is not needed any more, and a build needs the space.
+	if err := os.Remove(PreviousPath(outPath)); err != nil && !os.IsNotExist(err) {
+		return 0, fmt.Errorf("remove old backup: %w", err)
+	}
+
 	n, err := fill(ctx, dumpPath, tmp)
 	if err != nil {
 		return 0, err
@@ -93,10 +105,28 @@ func Build(ctx context.Context, dumpPath, outPath string, minShows int) (int, er
 	if err := flush(tmp); err != nil {
 		return 0, fmt.Errorf("flush database: %w", err)
 	}
+	if err := keepPrevious(outPath); err != nil {
+		return 0, fmt.Errorf("keep previous database: %w", err)
+	}
 	if err := os.Rename(tmp, outPath); err != nil {
 		return 0, fmt.Errorf("replace database: %w", err)
 	}
 	return n, nil
+}
+
+// PreviousPath is where the database that a build replaced is kept. The deploy scripts put it back
+// if the server does not work with the new one.
+func PreviousPath(outPath string) string { return outPath + ".prev" }
+
+// keepPrevious gives the database at path a second name, so that replacing it does not delete it.
+func keepPrevious(path string) error {
+	prev := PreviousPath(path)
+	err := os.Link(path, prev)
+	if err == nil || os.IsNotExist(err) {
+		return nil
+	}
+	// Some file systems have no links. Moving it leaves a moment without a database.
+	return os.Rename(path, prev)
 }
 
 func fill(ctx context.Context, dumpPath, outPath string) (int, error) {
@@ -134,6 +164,9 @@ func fill(ctx context.Context, dumpPath, outPath string) (int, error) {
 			return 0, fmt.Errorf("build search index: %w", err)
 		}
 		log.Printf("index step %d of %d took %s", i+1, len(indexStatements), time.Since(start).Round(time.Second))
+	}
+	if err := format.Mark(db); err != nil {
+		return 0, fmt.Errorf("mark database format: %w", err)
 	}
 	if err := db.Close(); err != nil {
 		return 0, fmt.Errorf("close database: %w", err)

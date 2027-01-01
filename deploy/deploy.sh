@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Pull the latest code, test it, build it and restart the server.
 #   deploy.sh           code changes
-#   deploy.sh --data    also rebuild the database (changes to indexing or ordering)
+#   deploy.sh --data    also fetch new data and rebuild the database
+# The database is rebuilt anyway if the new code needs a different format.
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 lock "$0" "$@"
@@ -30,6 +31,18 @@ main() {
 
 	rm -rf bin.new
 	go build -o bin.new/ ./cmd/server ./cmd/importer ./cmd/search
+
+	# Data first, with the new importer. The running server keeps the old file open, so if this
+	# fails nothing has changed.
+	local before
+	before="$(stamp)"
+	if [ "$data" = "--data" ]; then
+		bin.new/importer -data "$DATA" --force || fail "the data update failed; nothing was deployed"
+	elif ! bin.new/importer -data "$DATA" -check; then
+		echo "building the database; this takes a while"
+		bin.new/importer -data "$DATA" || fail "the data update failed; nothing was deployed"
+	fi
+
 	mkdir -p bin
 	rm -rf bin.prev
 	cp -R bin bin.prev
@@ -37,21 +50,18 @@ main() {
 	rmdir bin.new
 	install_units
 
-	if [ "$data" = "--data" ]; then
-		"$ROOT/deploy/update.sh" --force
-	elif [ ! -f "$DATA/shows.db" ]; then
-		"$ROOT/deploy/update.sh"
-	fi
-
 	systemctl --user enable --quiet podcast-api podcast-api-update.timer
 	systemctl --user restart podcast-api
 	systemctl --user start podcast-api-update.timer
 	if ! healthy; then
 		echo "new version is not healthy" >&2
 		if [ -x bin.prev/server ]; then
-			cp bin.prev/* bin/
+			# Not cp: a program that is running cannot be written to.
+			mv -f bin.prev/* bin/
+			[ "$(stamp)" = "$before" ] || restore_database
 			systemctl --user restart podcast-api
 			echo "previous version restored" >&2
+			healthy || echo "the previous version is not healthy either" >&2
 		fi
 		exit 1
 	fi
