@@ -9,13 +9,22 @@ Needs Docker Engine with Compose and about 20 GB of free disk. Run the `docker` 
 `sudo` if your user is not in the `docker` group. Membership of that group is as powerful as root.
 
     cd ~/podcast-api
-    mkdir -p data                          # or Docker creates it owned by root
-    printf 'PUID=%s\nPGID=%s\n' "$(id -u)" "$(id -g)" > .env
-    docker compose build
-    docker compose run --rm importer       # downloads and builds the database
-    docker compose up -d
+    ./docker-setup.sh
 
-    curl http://127.0.0.1:8090/health
+The script writes `.env`, creates the data folder, builds the image, builds the database if there
+is none, and starts the server. It is safe to run again, and keeps an existing `.env`.
+
+## Settings
+
+They are in `.env`, which Compose reads even under `sudo`. [.env.example](.env.example) lists them.
+
+| Setting | Default | Meaning |
+| ------- | ------- | ------- |
+| `PUID`, `PGID` | `1000` | Owner of the data folder |
+| `PODCAST_PORT` | `8090` | Port on this machine |
+| `PODCAST_DATA` | `./data` | Database and download folder |
+
+After changing one, run `./docker-setup.sh` again.
 
 The port is open to this machine only. `tailscale funnel` and `tailscale serve` work as described
 in the README.
@@ -44,13 +53,14 @@ to peak around 1.25 GiB of memory. `compose.yaml` limits the importer to 2 GB an
 To try it while the systemd service keeps running, use another port, and do not run the Docker
 importer on the same data folder:
 
-    echo PODCAST_PORT=8091 >> .env
-    docker compose up -d --build server
+    PODCAST_PORT=8091 ./docker-setup.sh
     docker compose down                    # when finished
 
-To try it from a second clone using the data you already have, also add
-`PODCAST_DATA=/home/you/podcast-api/data` to `.env`. Settings go in `.env` because `sudo` drops
-variables set in your shell.
+From a second clone, to use the data you already have:
+
+    PODCAST_PORT=8091 PODCAST_DATA=$HOME/podcast-api/data ./docker-setup.sh
+
+These only apply when there is no `.env` yet; after that, edit the file.
 
 The server only reads `data/`. To switch over for good, stop the systemd units first:
 

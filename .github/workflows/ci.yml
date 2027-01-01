@@ -29,6 +29,6 @@ jobs:
       - name: Build for ARM
         run: GOARCH=arm64 go build ./...
       - name: Check shell scripts
-        run: shellcheck --severity=warning deploy/*.sh
+        run: shellcheck --severity=warning deploy/*.sh docker-setup.sh
       - name: Check for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

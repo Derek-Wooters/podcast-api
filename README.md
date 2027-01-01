@@ -37,6 +37,8 @@ Check that it works:
     curl "http://127.0.0.1:8090/health"
     curl "http://127.0.0.1:8090/search?term=against+the+rules&limit=3"
 
+There is also an experimental [Docker setup](DOCKER.md).
+
 ## Who can reach it
 
 By default only the machine itself can. Pick one of these to open it up.

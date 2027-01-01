@@ -1,6 +1,7 @@
 .git
 .github
 data
+.env
 bin*
 *.db
 *.exe
