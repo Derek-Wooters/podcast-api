@@ -14,8 +14,9 @@ To install it as a service:
 - For public access only: [Tailscale](https://tailscale.com/download/linux), signed in, on an
   account that can use Funnel
 
-Memory needs and build time have not been measured. The first setup downloads about 2 GB and builds
-a database of about 5 GB, so expect it to take a while.
+The first setup downloads about 2 GB and builds a database of about 5 GB. Building 4.4 million
+shows took 10 minutes on a Beelink mini PC and peaked around 1.25 GiB of memory (measured in
+Docker).
 
 ## Install
 

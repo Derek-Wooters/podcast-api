@@ -26,9 +26,18 @@ Code:
 
     git pull && docker compose up -d --build
 
-Data, for example from `crontab -e` every Sunday at 03:00:
+Data, every Sunday at 03:00. Add this line with `sudo crontab -e` (or `crontab -e` if your user is
+in the `docker` group), with the full path of your clone:
 
-    0 3 * * 0 cd $HOME/podcast-api && docker compose run --rm importer && docker compose restart server
+    0 3 * * 0 cd /home/you/podcast-api && (docker compose run --rm -T importer && docker compose restart server) 2>&1 | logger -t podcast-update
+
+Read the results with `journalctl -t podcast-update`. Restarting the server clears any bans.
+
+## Resources
+
+A full build of 4.4 million shows took 10 minutes on a Beelink mini PC, and the importer was seen
+to peak around 1.25 GiB of memory. `compose.yaml` limits the importer to 2 GB and the server to
+512 MB, so neither can crowd out other containers.
 
 ## Alongside or instead of the systemd install
 
@@ -69,6 +78,6 @@ To check it, search once from another device through Tailscale and run
 ## Not done yet
 
 - On Linux, the server and caller addresses have been tried through `tailscale serve`, not Funnel.
-- A full database build in a container has not been run, and memory use is not measured.
+- The weekly update job and the memory limits have not been through a scheduled run.
 - Unlike `deploy.sh`, there are no tests before a restart and no automatic rollback.
 - Nothing publishes a prebuilt image, and CI does not build one.

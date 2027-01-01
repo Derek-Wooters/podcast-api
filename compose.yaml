@@ -16,6 +16,7 @@ services:
     volumes:
       - ${PODCAST_DATA:-./data}:/data:ro
     read_only: true
+    mem_limit: 512m
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     healthcheck:
@@ -29,6 +30,7 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"
     volumes:
       - ${PODCAST_DATA:-./data}:/data
+    mem_limit: 2g # a full build was seen to peak around 1.25 GiB
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
