@@ -1,0 +1,92 @@
+// Package routes serves the search API over HTTP.
+package routes
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+
+	"podcast_api/search"
+)
+
+const (
+	defaultLimit  = 50 // Apple's default
+	maxLimit      = 200
+	maxTermLength = 200
+)
+
+// Searcher is what the routes need from the search database.
+type Searcher interface {
+	Search(ctx context.Context, query string, limit int) ([]search.Show, error)
+	Count(ctx context.Context) (int, error)
+}
+
+// result and response copy the field names of Apple's search API, so the app can switch by
+// changing only its base URL.
+type result struct {
+	CollectionName string `json:"collectionName"`
+	ArtistName     string `json:"artistName"`
+	ArtworkURL     string `json:"artworkUrl600"`
+	FeedURL        string `json:"feedUrl"`
+}
+
+type response struct {
+	ResultCount int      `json:"resultCount"`
+	Results     []result `json:"results"`
+}
+
+// New returns the API's handler.
+func New(s Searcher) http.Handler {
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	r.Use(gin.Logger(), gin.Recovery())
+	r.GET("/search", searchShows(s))
+	r.GET("/health", health(s))
+	return r
+}
+
+func searchShows(s Searcher) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		term := c.Query("term")
+		if len(term) > maxTermLength {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "term is too long"})
+			return
+		}
+		limit := defaultLimit
+		if raw, ok := c.GetQuery("limit"); ok {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 1 {
+				c.JSON(http.StatusBadRequest, gin.H{"message": "limit must be a positive number"})
+				return
+			}
+			limit = min(n, maxLimit)
+		}
+
+		shows, err := s.Search(c.Request.Context(), term, limit)
+		if err != nil {
+			log.Printf("search %q: %v", term, err)
+			c.JSON(http.StatusInternalServerError, gin.H{"message": "search failed"})
+			return
+		}
+		results := make([]result, len(shows))
+		for i, sh := range shows {
+			results[i] = result{sh.Title, sh.Author, sh.ImageURL, sh.FeedURL}
+		}
+		c.JSON(http.StatusOK, response{ResultCount: len(results), Results: results})
+	}
+}
+
+func health(s Searcher) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		n, err := s.Count(c.Request.Context())
+		if err != nil {
+			log.Printf("health check: %v", err)
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "shows": n})
+	}
+}
