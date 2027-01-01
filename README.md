@@ -19,12 +19,19 @@ Needs Go 1.21 or newer, which fetches the toolchain named in `go.mod`.
 
 Restart the server after the importer replaces the database.
 
-## Server (Debian, Tailscale)
+## Server (Debian, Tailscale Funnel)
 
 Clone into your home folder and run the setup once. The services expect `~/podcast-api`.
 
     git clone https://github.com/Derek-Wooters/podcast-api.git ~/podcast-api
     ~/podcast-api/deploy/setup.sh
+
+Setup publishes the API with [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), so callers
+do not need Tailscale. Anyone who has the address can search; each address is limited to 5
+searches a second. An address that keeps going is banned for 1 minute, then 10 minutes, 1 hour and
+24 hours. Bans are logged, and restarting the server clears them. Only port 8090 is forwarded. To take it off the internet:
+
+    sudo tailscale funnel --https=8443 off
 
 After pushing a change, rebuild on the server:
 

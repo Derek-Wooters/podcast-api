@@ -1,0 +1,86 @@
+package routes
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"podcast_api/search"
+)
+
+func from(h http.Handler, remote, forwarded, url string) int {
+	req := httptest.NewRequest(http.MethodGet, url, nil)
+	req.RemoteAddr = remote
+	if forwarded != "" {
+		req.Header.Set("X-Forwarded-For", forwarded)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Code
+}
+
+// exhaust searches until the caller is refused, and reports whether that happened.
+func exhaust(h http.Handler, remote, forwarded string) bool {
+	for range burstPerClient * 2 {
+		if from(h, remote, forwarded, "/search?term=a") == http.StatusTooManyRequests {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSearchesAreLimitedPerClient(t *testing.T) {
+	h := New(&fake{})
+	// Tailscale connects from this machine and names the real caller in the header.
+	if !exhaust(h, "127.0.0.1:1000", "203.0.113.1") {
+		t.Fatal("never limited")
+	}
+	if code := from(h, "127.0.0.1:1000", "203.0.113.2", "/search?term=a"); code != http.StatusOK {
+		t.Errorf("another client: status = %d", code)
+	}
+	if code := from(h, "127.0.0.1:1000", "203.0.113.1", "/health"); code != http.StatusOK {
+		t.Errorf("health: status = %d", code)
+	}
+}
+
+func TestForwardedAddressIsOnlyTrustedFromThisMachine(t *testing.T) {
+	h := New(&fake{})
+	if !exhaust(h, "198.51.100.9:1000", "203.0.113.1") {
+		t.Fatal("never limited")
+	}
+	if code := from(h, "198.51.100.9:1000", "203.0.113.2", "/search?term=a"); code != http.StatusTooManyRequests {
+		t.Errorf("changing the header escaped the limit: status = %d", code)
+	}
+}
+
+type blocked struct {
+	entered, release chan struct{}
+}
+
+func (b blocked) Search(context.Context, string, int) ([]search.Show, error) {
+	b.entered <- struct{}{}
+	<-b.release
+	return nil, nil
+}
+
+func (b blocked) Count(context.Context) (int, error) { return 0, nil }
+
+func TestSearchesRunningAtOnceAreLimited(t *testing.T) {
+	b := blocked{make(chan struct{}), make(chan struct{})}
+	h := New(b)
+	done := make(chan int)
+	for range maxInFlight {
+		go func() { done <- from(h, "127.0.0.1:1000", "", "/search?term=a") }()
+		<-b.entered
+	}
+	if code := from(h, "127.0.0.1:1000", "", "/search?term=a"); code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d", code)
+	}
+	close(b.release)
+	for range maxInFlight {
+		if code := <-done; code != http.StatusOK {
+			t.Errorf("running search: status = %d", code)
+		}
+	}
+}

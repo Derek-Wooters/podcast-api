@@ -42,8 +42,12 @@ type response struct {
 func New(s Searcher) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
+	// Only Tailscale, on this machine, may say who the caller is.
+	if err := r.SetTrustedProxies([]string{"127.0.0.1", "::1"}); err != nil {
+		panic(err) // the list is fixed, so this is a programming mistake
+	}
 	r.Use(gin.Logger(), gin.Recovery())
-	r.GET("/search", searchShows(s))
+	r.GET("/search", limitSearches(newGuard()), searchShows(s))
 	r.GET("/health", health(s))
 	return r
 }

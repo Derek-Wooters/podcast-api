@@ -34,6 +34,7 @@ sudo loginctl enable-linger "$USER"
 
 "$ROOT/deploy/deploy.sh"
 
-# Port 8443 leaves anything already served on 443 alone.
-sudo tailscale serve --bg --https=8443 http://127.0.0.1:8090
-tailscale serve status
+# Funnel makes this one address public. It forwards only to the API, and port 8443 leaves
+# anything already served on 443 alone.
+sudo tailscale funnel --bg --https=8443 http://127.0.0.1:8090
+tailscale funnel status

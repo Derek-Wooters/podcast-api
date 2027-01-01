@@ -7,6 +7,7 @@ toolchain go1.26.12
 require (
 	github.com/gin-gonic/gin v1.13.0
 	golang.org/x/text v0.45.0
+	golang.org/x/time v0.16.0
 	modernc.org/sqlite v1.64.0
 )
 
