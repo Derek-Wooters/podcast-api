@@ -19,6 +19,22 @@ Needs Go 1.21 or newer, which fetches the toolchain named in `go.mod`.
 
 Restart the server after the importer replaces the database.
 
+## Server (Debian, Tailscale)
+
+Clone into your home folder and run the setup once. The services expect `~/podcast-api`.
+
+    git clone https://github.com/Derek-Wooters/podcast-api.git ~/podcast-api
+    ~/podcast-api/deploy/setup.sh
+
+After pushing a change, rebuild on the server:
+
+    ~/podcast-api/deploy/deploy.sh          # code changes
+    ~/podcast-api/deploy/deploy.sh --data   # also rebuild the database
+
+New data is fetched every Sunday at 03:00. Logs:
+
+    journalctl --user -u podcast-api -u podcast-api-update
+
 ## Test
 
     go test ./...

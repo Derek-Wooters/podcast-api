@@ -1,0 +1,9 @@
+[Unit]
+Description=Update podcast search data
+
+[Service]
+Type=oneshot
+ExecStart=%h/podcast-api/deploy/update.sh
+TimeoutStartSec=3h
+Nice=10
+IOSchedulingClass=idle

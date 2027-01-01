@@ -1,3 +1,6 @@
 data/
 *.db
 *.exe
+bin/
+bin.new/
+bin.prev/

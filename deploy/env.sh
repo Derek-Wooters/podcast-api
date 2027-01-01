@@ -1,0 +1,26 @@
+# Shared by the other scripts. Source it; do not run it.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DATA="$ROOT/data"
+export PATH="$HOME/.local/go/bin:$PATH"
+
+# /tmp is held in memory on this kind of system and is too small for a rebuild.
+mkdir -p "$DATA/tmp"
+export SQLITE_TMPDIR="$DATA/tmp" TMPDIR="$DATA/tmp"
+
+# Makes systemctl --user work from a plain SSH command.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+# Run the calling script under a lock, so a deploy and the weekly update cannot overlap.
+lock() {
+	if [ -z "${PODCAST_LOCKED:-}" ]; then
+		PODCAST_LOCKED=1 exec flock "$DATA/.lock" "$@"
+	fi
+}
+
+healthy() {
+	for _ in $(seq 30); do
+		curl -fs http://127.0.0.1:8090/health >/dev/null && return 0
+		sleep 1
+	done
+	return 1
+}

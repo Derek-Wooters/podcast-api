@@ -18,6 +18,7 @@ func main() {
 	dir := flag.String("data", "data", "directory for the download and the database")
 	minShows := flag.Int("min-shows", 3_000_000, "refuse to replace the database with fewer shows than this")
 	skipDownload := flag.Bool("skip-download", false, "use the archive already in the data directory")
+	force := flag.Bool("force", false, "rebuild even if the download has not changed")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -25,12 +26,12 @@ func main() {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
 	defer cancel()
 
-	if err := run(ctx, *dir, *minShows, *skipDownload); err != nil {
+	if err := run(ctx, *dir, *minShows, *skipDownload, *force); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, dir string, minShows int, skipDownload bool) error {
+func run(ctx context.Context, dir string, minShows int, skipDownload, force bool) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -43,6 +44,10 @@ func run(ctx context.Context, dir string, minShows int, skipDownload bool) error
 		if err := importer.Download(ctx, http.DefaultClient, importer.DumpURL, archive); err != nil {
 			return err
 		}
+	}
+	if !force && importer.Current(out, archive) {
+		log.Print("database is already up to date")
+		return nil
 	}
 	log.Print("unpacking")
 	if err := importer.Extract(archive, dump); err != nil {

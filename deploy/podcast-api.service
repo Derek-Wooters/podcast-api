@@ -1,0 +1,10 @@
+[Unit]
+Description=Podcast search API
+
+[Service]
+ExecStart=%h/podcast-api/bin/server -db %h/podcast-api/data/shows.db
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
