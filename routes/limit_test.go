@@ -87,3 +87,14 @@ func TestSearchesRunningAtOnceAreLimited(t *testing.T) {
 		}
 	}
 }
+
+func TestAnExtraProxyMayNameTheCaller(t *testing.T) {
+	// In a container, Tailscale's requests arrive from Docker's gateway.
+	h := New(&fake{}, false, "172.30.90.1")
+	if !exhaust(h, "172.30.90.1:1000", "203.0.113.1") {
+		t.Fatal("never limited")
+	}
+	if code := from(h, "172.30.90.1:1000", "203.0.113.2", "/search?term=a"); code != http.StatusOK {
+		t.Errorf("another client: status = %d", code)
+	}
+}

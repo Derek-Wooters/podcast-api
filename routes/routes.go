@@ -41,13 +41,13 @@ type response struct {
 }
 
 // New returns the API's handler. The log names each caller's address, so what they searched for
-// is left out unless logTerms is set.
-func New(s Searcher, logTerms bool) http.Handler {
+// is left out unless logTerms is set. proxies are trusted, besides this machine, to name the caller.
+func New(s Searcher, logTerms bool, proxies ...string) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	// Only Tailscale, on this machine, may say who the caller is.
-	if err := r.SetTrustedProxies([]string{"127.0.0.1", "::1"}); err != nil {
-		panic(err) // the list is fixed, so this is a programming mistake
+	// Only Tailscale, on this machine, and the named proxies may say who the caller is.
+	if err := r.SetTrustedProxies(append([]string{"127.0.0.1", "::1"}, proxies...)); err != nil {
+		panic(err) // main checks the list, so this is a programming mistake
 	}
 	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: !logTerms}), gin.Recovery())
 	r.GET("/search", limitSearches(newGuard()), searchShows(s, logTerms))

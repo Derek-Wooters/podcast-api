@@ -1,0 +1,35 @@
+# Experimental. See DOCKER.md.
+services:
+  server:
+    build: .
+    image: podcast-api
+    command: [server, -db, /data/shows.db, -addr, "0.0.0.0:8090", -trusted-proxy, 172.30.90.1]
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "127.0.0.1:${PODCAST_PORT:-8090}:8090" # this machine only
+    volumes:
+      - ${PODCAST_DATA:-./data}:/data:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: [CMD, wget, -qO-, "http://127.0.0.1:8090/health"]
+    restart: unless-stopped
+
+  importer:
+    image: podcast-api
+    profiles: [tools] # run by hand or from a timer, not by "up"
+    command: [sh, -c, "mkdir -p /data/tmp && exec importer -data /data"]
+    user: "${PUID:-1000}:${PGID:-1000}"
+    volumes:
+      - ${PODCAST_DATA:-./data}:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+# A fixed subnet gives the gateway a known address, which the server trusts to name the caller.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.90.0/24
+          gateway: 172.30.90.1

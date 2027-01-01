@@ -7,6 +7,7 @@ import (
 	"flag"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -21,14 +22,22 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8090", "address to listen on")
 	db := flag.String("db", "data/shows.db", "search database")
 	logTerms := flag.Bool("log-terms", false, "write what people search for to the log")
+	proxy := flag.String("trusted-proxy", "", "another address that may name the caller, such as a container's gateway")
 	flag.Parse()
 
-	if err := run(*addr, *db, *logTerms); err != nil {
+	var proxies []string
+	if *proxy != "" {
+		if _, err := netip.ParseAddr(*proxy); err != nil {
+			log.Fatalf("-trusted-proxy: %v", err)
+		}
+		proxies = []string{*proxy}
+	}
+	if err := run(*addr, *db, *logTerms, proxies); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(addr, path string, logTerms bool) error {
+func run(addr, path string, logTerms bool, proxies []string) error {
 	s, err := search.Open(path)
 	if err != nil {
 		return err
@@ -37,7 +46,7 @@ func run(addr, path string, logTerms bool) error {
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           routes.New(s, logTerms),
+		Handler:           routes.New(s, logTerms, proxies...),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
