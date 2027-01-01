@@ -1,48 +1,172 @@
 # podcast-api
 
-Podcast search for the Easy Radio app, built from the
-[Podcast Index](https://podcastindex.org) database download. It finds shows, not episodes.
+Self-hosted podcast search that answers with the same field names as Apple's podcast search. It is
+built from the [Podcast Index](https://podcastindex.org) database download, and was written for the
+Easy Radio app. It finds shows, not episodes.
 
-## Run
+## Requirements
 
-Needs Go 1.21 or newer, which fetches the toolchain named in `go.mod`.
+To install it as a service:
 
-    go run ./cmd/importer     # download and build data/shows.db (about 20 GB of free disk)
-    go run ./cmd/server       # listen on 127.0.0.1:8090
-    go run ./cmd/search dan barreir
+- Debian or Ubuntu with systemd, on 64-bit x86 or ARM (`amd64` or `arm64`)
+- A normal user account that can use `sudo`, and `git`
+- About 20 GB of free disk
+- For public access only: [Tailscale](https://tailscale.com/download/linux), signed in, on an
+  account that can use Funnel
 
-## API
+Memory needs and build time have not been measured. The first setup downloads about 2 GB and builds
+a database of about 5 GB, so expect it to take a while.
 
-- `GET /search?term=&limit=` returns the same field names as Apple's podcast search.
-  `limit` defaults to 50 and is capped at 200.
-- `GET /health` reports whether the database can be read, and how many shows it holds.
+## Install
 
-Restart the server after the importer replaces the database.
-
-## Server (Debian, Tailscale Funnel)
-
-Clone into your home folder and run the setup once. The services expect `~/podcast-api`.
-
+    sudo apt-get install -y git
     git clone https://github.com/Derek-Wooters/podcast-api.git ~/podcast-api
-    ~/podcast-api/deploy/setup.sh
+    ~/podcast-api/deploy/setup.sh            # answers on this machine only
+    ~/podcast-api/deploy/setup.sh --public   # or: also publish it to the internet
 
-Setup publishes the API with [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), so callers
-do not need Tailscale. Anyone who has the address can search; each address is limited to 5
-searches a second. An address that keeps going is banned for 1 minute, then 10 minutes, 1 hour and
-24 hours. Bans are logged, and restarting the server clears them. Only port 8090 is forwarded. To take it off the internet:
+Run setup as your normal user, not with `sudo`. It installs Go in `~/.local/go` if it is not there,
+builds the server and the database, and starts the server on port 8090 with a weekly data update,
+both as systemd user units. It is safe to run again.
+
+The clone can live elsewhere, as long as its path has only letters, digits, `/ . _ -`. The commands
+below assume `~/podcast-api`. If you move it, run `deploy/deploy.sh` from the new place.
+
+Check that it works:
+
+    curl "http://127.0.0.1:8090/health"
+    curl "http://127.0.0.1:8090/search?term=against+the+rules&limit=3"
+
+## Who can reach it
+
+By default only the machine itself can. Pick one of these to open it up.
+
+**The internet**, with [Tailscale Funnel](https://tailscale.com/kb/1223/funnel). Run
+`setup.sh --public`. Callers do not need Tailscale, and anyone who has the address can search.
+`tailscale funnel status` shows the address, which looks like
+`https://your-machine.your-tailnet.ts.net:8443`. If Funnel is not enabled for your account,
+Tailscale says how to enable it at the end of setup; run setup again if it stopped there. Only
+port 8090 is forwarded. To take it off the internet:
 
     sudo tailscale funnel --https=8443 off
 
-After pushing a change, rebuild on the server:
+Running `setup.sh` again without `--public` does not turn Funnel off.
+
+**Your tailnet only**:
+
+    sudo tailscale serve --bg --https=8443 http://127.0.0.1:8090
+
+**Your local network**. Run `systemctl --user edit podcast-api`, add these lines, then run
+`systemctl --user restart podcast-api`. Use your clone's path if it is not `~/podcast-api`.
+
+    [Service]
+    ExecStart=
+    ExecStart=%h/podcast-api/bin/server -db %h/podcast-api/data/shows.db -addr 0.0.0.0:8090
+
+This serves plain HTTP to anything that can reach port 8090.
+
+**Your own reverse proxy**. Run it on the same machine, forward to `127.0.0.1:8090`, and have it
+set `X-Forwarded-For`. The server trusts that header only from the same machine. Without it, or
+with a proxy in a container or on another host, every caller shares one rate limit and they can be
+banned together.
+
+## API
+
+### `GET /search?term=&limit=`
+
+`limit` defaults to 50 and is capped at 200. `term` may be at most 200 bytes, and its last word may
+be incomplete. Other parameters are ignored.
+
+    {
+      "resultCount": 1,
+      "results": [
+        {
+          "collectionName": "Against the Rules: Blockers Companion Podcast",
+          "artistName": "Pushkin Industries",
+          "artworkUrl600": "https://example.com/image.jpg",
+          "feedUrl": "https://example.com/podcast.rss"
+        }
+      ]
+    }
+
+These four fields are the only ones returned for a show. An app that needs others from Apple's API,
+such as `collectionId`, will not work without changes. `artworkUrl600` is whatever image the feed
+gives, so it may not be 600 pixels. There are no CORS headers, so a web page on another domain
+cannot read the results.
+
+Errors are JSON with a `message`:
+
+| Status | Meaning |
+| ------ | ------- |
+| 400 | `term` is too long, or `limit` is not a positive number |
+| 429 | Too many searches. While banned, `Retry-After` gives the seconds left |
+| 500 | The search failed; see the logs |
+| 503 | Too many searches are running at once |
+
+### `GET /health`
+
+    {"shows": 4430285, "status": "ok"}
+
+It answers 503 if the database cannot be read. It is not rate limited.
+
+## Limits
+
+Each address (each `/64` for IPv6) may search 5 times a second, with bursts of 20. An address that
+keeps going is banned for 1 minute, then 10 minutes, 1 hour and 24 hours. Bans are logged, and
+restarting the server clears them. At most 8 searches run at once. To change these, edit the
+constants in `routes/limit.go`.
+
+## Update
+
+To install newer code:
 
     ~/podcast-api/deploy/deploy.sh          # code changes
     ~/podcast-api/deploy/deploy.sh --data   # also rebuild the database
 
-New data is fetched every Sunday at 03:00. Logs:
+`deploy.sh` pulls, tests, builds and restarts, and puts the previous version back if the new one is
+not healthy. New data is fetched every Sunday at 03:00.
 
+## Troubleshooting
+
+    systemctl --user status podcast-api
     journalctl --user -u podcast-api -u podcast-api-update
 
-## Test
+- **`something else is already using port 8090`**: stop the other program. The port is fixed in the
+  deploy scripts.
+- **The build stops partway**: check free disk space with `df -h ~`, then run setup again.
+- **`only N shows, need at least 3000000`**: the download was incomplete or the data changed. The
+  old database is kept.
+
+## Uninstall
+
+If you shared it over Tailscale, turn that off first, with `funnel` or `serve` to match:
+
+    sudo tailscale funnel --https=8443 off
+
+Then remove the services and the files, including the database:
+
+    systemctl --user disable --now podcast-api podcast-api-update.timer
+    rm -r ~/.config/systemd/user/podcast-api*
+    systemctl --user daemon-reload
+    rm -rf ~/podcast-api
+
+Setup may also have installed Go in `~/.local/go` and turned on lingering for your user. Remove
+those only if nothing else uses them: `rm -rf ~/.local/go` and `sudo loginctl disable-linger $USER`.
+
+## Develop
+
+Needs Go 1.21 or newer, which fetches the toolchain named in `go.mod`.
+
+    go run ./cmd/importer     # download and build data/shows.db
+    go run ./cmd/server       # listen on 127.0.0.1:8090
+    go run ./cmd/search dan barreir
 
     go test ./...
     PODCAST_DB=$PWD/data/shows.db go test -v -run TestQuality ./search   # real searches
+
+Restart the server after the importer replaces the database.
+
+## License and data
+
+The code is under the [MIT License](LICENSE). The show data comes from
+[Podcast Index](https://podcastindex.org) and is not covered by that license; check their terms
+before you redistribute it.

@@ -1,6 +1,17 @@
 # Shared by the other scripts. Source it; do not run it.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DATA="$ROOT/data"
+
+fail() {
+	echo "$*" >&2
+	exit 1
+}
+
+# The services run as your own user, and their files would end up owned by root.
+[ "$(id -u)" -ne 0 ] || fail "run this as your normal user, not as root or with sudo"
+
+# The folder is written into the systemd units, which cannot take every character.
+[[ "$ROOT" =~ ^[A-Za-z0-9/._-]+$ ]] || fail "move the clone: its path may only hold letters, digits, / . _ -"
 export PATH="$HOME/.local/go/bin:$PATH"
 
 # /tmp is held in memory on this kind of system and is too small for a rebuild.

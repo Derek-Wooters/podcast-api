@@ -8,7 +8,11 @@ lock "$0" "$@"
 
 install_units() {
 	mkdir -p "$HOME/.config/systemd/user"
-	cp "$ROOT"/deploy/*.service "$ROOT"/deploy/*.timer "$HOME/.config/systemd/user/"
+	# The units name ~/podcast-api; point them at wherever this clone is.
+	local unit
+	for unit in "$ROOT"/deploy/*.service "$ROOT"/deploy/*.timer; do
+		sed "s|%h/podcast-api|$ROOT|g" "$unit" >"$HOME/.config/systemd/user/$(basename "$unit")"
+	done
 	systemctl --user daemon-reload
 }
 
