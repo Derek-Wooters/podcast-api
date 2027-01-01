@@ -4,10 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
 
 	"podcast_api/search"
 )
@@ -26,9 +31,13 @@ func (f *fake) Search(_ context.Context, query string, limit int) ([]search.Show
 
 func (f *fake) Count(context.Context) (int, error) { return 42, f.err }
 
+var built = time.Date(2027, 1, 3, 9, 30, 0, 0, time.UTC)
+
+func (f *fake) Built() time.Time { return built }
+
 func get(f *fake, url string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	New(f).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+	New(f, false).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
 	return rec
 }
 
@@ -96,13 +105,40 @@ func TestErrorsAreNotShownToClients(t *testing.T) {
 func TestHealth(t *testing.T) {
 	rec := get(&fake{}, "/health")
 	var body struct {
-		Status string
-		Shows  int
+		Status  string
+		Shows   int
+		Updated string
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != http.StatusOK || body.Status != "ok" || body.Shows != 42 {
+	if rec.Code != http.StatusOK || body.Status != "ok" || body.Shows != 42 || body.Updated != "2027-01-03T09:30:00Z" {
 		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+// logged returns what the server writes to its log while answering url.
+func logged(t *testing.T, f *fake, logTerms bool, url string) string {
+	t.Helper()
+	var out strings.Builder
+	writer := gin.DefaultWriter
+	gin.DefaultWriter = &out
+	log.SetOutput(&out)
+	defer func() {
+		gin.DefaultWriter = writer
+		log.SetOutput(os.Stderr)
+	}()
+	New(f, logTerms).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, url, nil))
+	return out.String()
+}
+
+func TestSearchTermsAreLoggedOnlyWhenAsked(t *testing.T) {
+	for _, f := range []*fake{{}, {err: errors.New("broken")}} {
+		if got := logged(t, f, false, "/search?term=private"); strings.Contains(got, "private") || !strings.Contains(got, "/search") {
+			t.Errorf("default log = %q", got)
+		}
+		if got := logged(t, f, true, "/search?term=private"); !strings.Contains(got, "private") {
+			t.Errorf("log with terms = %q", got)
+		}
 	}
 }

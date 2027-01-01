@@ -36,13 +36,15 @@ type Show struct {
 
 // Searcher searches one database. It is safe for concurrent use.
 type Searcher struct {
-	db  *sql.DB
-	now func() time.Time
+	db    *sql.DB
+	built time.Time
+	now   func() time.Time
 }
 
 // Open opens the database at path for reading.
 func Open(path string) (*Searcher, error) {
-	if _, err := os.Stat(path); err != nil {
+	info, err := os.Stat(path)
+	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	db, err := sql.Open("sqlite", path)
@@ -53,7 +55,7 @@ func Open(path string) (*Searcher, error) {
 		db.Close()
 		return nil, fmt.Errorf("%s is not a search database: %w", path, err)
 	}
-	return &Searcher{db: db, now: time.Now}, nil
+	return &Searcher{db: db, built: info.ModTime(), now: time.Now}, nil
 }
 
 // connect opens every connection now and keeps them. A rebuild replaces the database file, and a
@@ -79,6 +81,9 @@ func connect(db *sql.DB) error {
 	}
 	return nil
 }
+
+// Built returns when the open database was written.
+func (s *Searcher) Built() time.Time { return s.built }
 
 // Count returns the number of shows in the database.
 func (s *Searcher) Count(ctx context.Context) (int, error) {

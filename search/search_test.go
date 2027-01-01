@@ -162,3 +162,11 @@ func TestOpenRejectsMissingDatabase(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+func TestBuiltIsWhenTheDatabaseWasWritten(t *testing.T) {
+	start := time.Now().Add(-time.Minute)
+	s := open(t, fixtures)
+	if got := s.Built(); got.Before(start) || got.After(time.Now().Add(time.Minute)) {
+		t.Errorf("built = %s", got)
+	}
+}

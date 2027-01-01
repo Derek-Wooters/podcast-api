@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"podcast_api/search"
 )
@@ -31,7 +32,7 @@ func exhaust(h http.Handler, remote, forwarded string) bool {
 }
 
 func TestSearchesAreLimitedPerClient(t *testing.T) {
-	h := New(&fake{})
+	h := New(&fake{}, false)
 	// Tailscale connects from this machine and names the real caller in the header.
 	if !exhaust(h, "127.0.0.1:1000", "203.0.113.1") {
 		t.Fatal("never limited")
@@ -45,7 +46,7 @@ func TestSearchesAreLimitedPerClient(t *testing.T) {
 }
 
 func TestForwardedAddressIsOnlyTrustedFromThisMachine(t *testing.T) {
-	h := New(&fake{})
+	h := New(&fake{}, false)
 	if !exhaust(h, "198.51.100.9:1000", "203.0.113.1") {
 		t.Fatal("never limited")
 	}
@@ -66,9 +67,11 @@ func (b blocked) Search(context.Context, string, int) ([]search.Show, error) {
 
 func (b blocked) Count(context.Context) (int, error) { return 0, nil }
 
+func (b blocked) Built() time.Time { return built }
+
 func TestSearchesRunningAtOnceAreLimited(t *testing.T) {
 	b := blocked{make(chan struct{}), make(chan struct{})}
-	h := New(b)
+	h := New(b, false)
 	done := make(chan int)
 	for range maxInFlight {
 		go func() { done <- from(h, "127.0.0.1:1000", "", "/search?term=a") }()

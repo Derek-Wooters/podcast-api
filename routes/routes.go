@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -22,6 +23,7 @@ const (
 type Searcher interface {
 	Search(ctx context.Context, query string, limit int) ([]search.Show, error)
 	Count(ctx context.Context) (int, error)
+	Built() time.Time
 }
 
 // result and response copy the field names of Apple's search API, so the app can switch by
@@ -38,21 +40,22 @@ type response struct {
 	Results     []result `json:"results"`
 }
 
-// New returns the API's handler.
-func New(s Searcher) http.Handler {
+// New returns the API's handler. The log names each caller's address, so what they searched for
+// is left out unless logTerms is set.
+func New(s Searcher, logTerms bool) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	// Only Tailscale, on this machine, may say who the caller is.
 	if err := r.SetTrustedProxies([]string{"127.0.0.1", "::1"}); err != nil {
 		panic(err) // the list is fixed, so this is a programming mistake
 	}
-	r.Use(gin.Logger(), gin.Recovery())
-	r.GET("/search", limitSearches(newGuard()), searchShows(s))
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: !logTerms}), gin.Recovery())
+	r.GET("/search", limitSearches(newGuard()), searchShows(s, logTerms))
 	r.GET("/health", health(s))
 	return r
 }
 
-func searchShows(s Searcher) gin.HandlerFunc {
+func searchShows(s Searcher, logTerms bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		term := c.Query("term")
 		if len(term) > maxTermLength {
@@ -71,7 +74,11 @@ func searchShows(s Searcher) gin.HandlerFunc {
 
 		shows, err := s.Search(c.Request.Context(), term, limit)
 		if err != nil {
-			log.Printf("search %q: %v", term, err)
+			if logTerms {
+				log.Printf("search %q: %v", term, err)
+			} else {
+				log.Printf("search failed: %v", err)
+			}
 			c.JSON(http.StatusInternalServerError, gin.H{"message": "search failed"})
 			return
 		}
@@ -91,6 +98,6 @@ func health(s Searcher) gin.HandlerFunc {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable"})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"status": "ok", "shows": n})
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "shows": n, "updated": s.Built().UTC().Format(time.RFC3339)})
 	}
 }

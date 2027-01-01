@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared by the other scripts. Source it; do not run it.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DATA="$ROOT/data"

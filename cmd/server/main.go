@@ -20,14 +20,15 @@ func main() {
 	// Only this machine can connect by default; Tailscale forwards to it.
 	addr := flag.String("addr", "127.0.0.1:8090", "address to listen on")
 	db := flag.String("db", "data/shows.db", "search database")
+	logTerms := flag.Bool("log-terms", false, "write what people search for to the log")
 	flag.Parse()
 
-	if err := run(*addr, *db); err != nil {
+	if err := run(*addr, *db, *logTerms); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(addr, path string) error {
+func run(addr, path string, logTerms bool) error {
 	s, err := search.Open(path)
 	if err != nil {
 		return err
@@ -36,7 +37,7 @@ func run(addr, path string) error {
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           routes.New(s),
+		Handler:           routes.New(s, logTerms),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,

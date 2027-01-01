@@ -31,7 +31,7 @@ main() {
 	go build -o bin.new/ ./cmd/server ./cmd/importer ./cmd/search
 	mkdir -p bin
 	rm -rf bin.prev
-	cp -r bin bin.prev
+	cp -R bin bin.prev
 	mv bin.new/* bin/
 	rmdir bin.new
 	install_units

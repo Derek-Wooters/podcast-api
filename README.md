@@ -104,9 +104,11 @@ Errors are JSON with a `message`:
 
 ### `GET /health`
 
-    {"shows": 4430285, "status": "ok"}
+    {"shows": 4430285, "status": "ok", "updated": "2027-01-03T09:30:00Z"}
 
-It answers 503 if the database cannot be read. It is not rate limited.
+`updated` is when the database in use was built. It is rebuilt only when the download has changed,
+but a date several weeks old suggests that updates are failing. It answers 503 if the database
+cannot be read. It is not rate limited.
 
 ## Limits
 
@@ -114,6 +116,12 @@ Each address (each `/64` for IPv6) may search 5 times a second, with bursts of 2
 keeps going is banned for 1 minute, then 10 minutes, 1 hour and 24 hours. Bans are logged, and
 restarting the server clears them. At most 8 searches run at once. To change these, edit the
 constants in `routes/limit.go`.
+
+## Logs and privacy
+
+The server logs each request with the caller's address, but not what they searched for. To log
+search terms too, add `-log-terms` to the server's command with `systemctl --user edit`, as shown
+for the local network above. Bans are logged with the address.
 
 ## Update
 
@@ -164,6 +172,11 @@ Needs Go 1.21 or newer, which fetches the toolchain named in `go.mod`.
     PODCAST_DB=$PWD/data/shows.db go test -v -run TestQuality ./search   # real searches
 
 Restart the server after the importer replaces the database.
+
+GitHub Actions can run these checks, but only if you turn them on. In your repository, add a
+variable named `CI_ENABLED` with the value `true` under Settings, Secrets and variables, Actions,
+Variables. It then runs on pushes, pull requests and every Monday. Without it, you can still start
+a run by hand from the Actions tab. Installing and updating a server do not depend on it.
 
 ## License and data
 
