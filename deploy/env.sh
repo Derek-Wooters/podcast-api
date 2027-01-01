@@ -29,6 +29,14 @@ lock() {
 	fi
 }
 
+# Anything else answering on the port, such as the Docker version, would pass for our server in
+# the health check.
+require_free_port() {
+	if ! systemctl --user is-active --quiet podcast-api && curl -s -o /dev/null http://127.0.0.1:8090; then
+		fail "something else is already using port 8090 (the Docker version? see DOCKER.md)"
+	fi
+}
+
 healthy() {
 	for _ in $(seq 30); do
 		curl -fs http://127.0.0.1:8090/health >/dev/null && return 0

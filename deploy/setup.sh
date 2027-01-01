@@ -34,10 +34,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
 	sudo apt-get install -y git curl ca-certificates util-linux
 fi
 
-if ! systemctl --user is-active --quiet podcast-api && curl -s -o /dev/null http://127.0.0.1:8090; then
-	echo "something else is already using port 8090" >&2
-	exit 1
-fi
+require_free_port
 
 if [ ! -x "$HOME/.local/go/bin/go" ]; then
 	file="go$GO_VERSION.linux-$arch.tar.gz"

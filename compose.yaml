@@ -5,6 +5,13 @@
 # To change it, edit it here, and change the subnet at the bottom so that it still contains it.
 x-gateway: &gateway 172.30.90.1
 
+# The server logs every request, and Docker keeps container logs without limit by default.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   server:
     build: .
@@ -22,6 +29,7 @@ services:
     healthcheck:
       test: [CMD, wget, -qO-, "http://127.0.0.1:8090/health"]
     restart: unless-stopped
+    logging: *logging
 
   importer:
     image: podcast-api

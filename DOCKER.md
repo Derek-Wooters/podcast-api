@@ -42,6 +42,18 @@ in the `docker` group), with the full path of your clone:
 
 Read the results with `journalctl -t podcast-update`. Restarting the server clears any bans.
 
+The importer skips the build when the download has not changed. After a change to indexing or
+ordering, update the code as above, then force a rebuild:
+
+    docker compose run --rm importer importer -data /data --force && docker compose restart server
+
+The first `importer` is the Compose service and the second is the program in it.
+
+## Logs
+
+`docker compose logs server` shows them. Docker keeps up to three files of 10 MB and drops the
+oldest. A change to this limit applies when the container is recreated.
+
 ## Resources
 
 A full build of 4.4 million shows took 10 minutes on a Beelink mini PC, and the importer was seen

@@ -23,6 +23,7 @@ main() {
 		echo "usage: deploy.sh [--data]" >&2
 		exit 2
 	fi
+	require_free_port
 	cd "$ROOT"
 	git pull --ff-only
 	go test ./...

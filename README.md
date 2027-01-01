@@ -153,7 +153,9 @@ If you shared it over Tailscale, turn that off first, with `funnel` or `serve` t
 
     sudo tailscale funnel --https=8443 off
 
-Then remove the services and the files, including the database:
+Then remove the services and the files, including the database. If the [Docker setup](DOCKER.md)
+uses this clone's `data` folder (`PODCAST_DATA` in its `.env`), skip the last line or move the
+folder first.
 
     systemctl --user disable --now podcast-api podcast-api-update.timer
     rm -r ~/.config/systemd/user/podcast-api*
