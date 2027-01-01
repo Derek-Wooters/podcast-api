@@ -1,9 +1,15 @@
 # Experimental. See DOCKER.md.
+
+# The address that requests from this machine reach the container from: the gateway of the private
+# network below. The server trusts it to say who is really calling, and it is used in both places.
+# To change it, edit it here, and change the subnet at the bottom so that it still contains it.
+x-gateway: &gateway 172.30.90.1
+
 services:
   server:
     build: .
     image: podcast-api
-    command: [server, -db, /data/shows.db, -addr, "0.0.0.0:8090", -trusted-proxy, 172.30.90.1]
+    command: [server, -db, /data/shows.db, -addr, "0.0.0.0:8090", -trusted-proxy, *gateway]
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
       - "127.0.0.1:${PODCAST_PORT:-8090}:8090" # this machine only
@@ -26,10 +32,10 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
-# A fixed subnet gives the gateway a known address, which the server trusts to name the caller.
+# Fixed, so that the gateway has a known address.
 networks:
   default:
     ipam:
       config:
-        - subnet: 172.30.90.0/24
-          gateway: 172.30.90.1
+        - subnet: 172.30.90.0/24 # must contain the gateway address
+          gateway: *gateway

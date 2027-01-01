@@ -49,9 +49,22 @@ The server only reads `data/`. To switch over for good, stop the systemd units f
 
 ## Caller addresses
 
-Requests from the host reach the container from the network's gateway, `172.30.90.1`, so the server
-is started with `-trusted-proxy 172.30.90.1`. Without it, every caller would share one rate limit.
-If that subnet is already in use, change it and the flag together in `compose.yaml`.
+Requests from the host reach the container from the gateway of its private network, not from
+`127.0.0.1`. The server is told to trust that address to say who is really calling. Without that,
+every caller would share one rate limit and they could be banned together.
+
+| Value | Default | Where in `compose.yaml` |
+| ----- | ------- | ----------------------- |
+| Gateway | `172.30.90.1` | `x-gateway`, near the top |
+| Subnet | `172.30.90.0/24` | `networks`, at the bottom |
+
+If the subnet clashes with another network, change both, keeping the gateway inside the subnet. For
+example, use `172.30.91.1` and `172.30.91.0/24`. Then recreate the network:
+
+    docker compose down && docker compose up -d server
+
+To check it, search once from another device through Tailscale and run
+`docker compose logs server`. The line should show that device's address, not the gateway's.
 
 ## Not done yet
 
