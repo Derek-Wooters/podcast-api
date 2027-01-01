@@ -5,11 +5,12 @@ of the same server in containers.
 
 ## Start
 
-Needs Docker Engine with Compose, about 20 GB of free disk, and your user in the `docker` group.
+Needs Docker Engine with Compose and about 20 GB of free disk. Run the `docker` commands with
+`sudo` if your user is not in the `docker` group. Membership of that group is as powerful as root.
 
     cd ~/podcast-api
     mkdir -p data                          # or Docker creates it owned by root
-    export PUID=$(id -u) PGID=$(id -g)     # only needed if they are not 1000
+    printf 'PUID=%s\nPGID=%s\n' "$(id -u)" "$(id -g)" > .env
     docker compose build
     docker compose run --rm importer       # downloads and builds the database
     docker compose up -d
@@ -34,8 +35,13 @@ Data, for example from `crontab -e` every Sunday at 03:00:
 To try it while the systemd service keeps running, use another port, and do not run the Docker
 importer on the same data folder:
 
-    PODCAST_PORT=8091 docker compose up -d --build
+    echo PODCAST_PORT=8091 >> .env
+    docker compose up -d --build server
     docker compose down                    # when finished
+
+To try it from a second clone using the data you already have, also add
+`PODCAST_DATA=/home/you/podcast-api/data` to `.env`. Settings go in `.env` because `sudo` drops
+variables set in your shell.
 
 The server only reads `data/`. To switch over for good, stop the systemd units first:
 
@@ -49,7 +55,7 @@ If that subnet is already in use, change it and the flag together in `compose.ya
 
 ## Not done yet
 
-- Not tried on Docker Engine on Linux, only Docker Desktop on Windows.
+- On Linux, the server and caller addresses have been tried through `tailscale serve`, not Funnel.
 - A full database build in a container has not been run, and memory use is not measured.
 - Unlike `deploy.sh`, there are no tests before a restart and no automatic rollback.
 - Nothing publishes a prebuilt image, and CI does not build one.
