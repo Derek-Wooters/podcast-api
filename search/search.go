@@ -14,6 +14,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"podcast_api/format"
+	"podcast_api/text"
 )
 
 const (
@@ -106,7 +107,7 @@ func (s *Searcher) Close() error { return s.db.Close() }
 
 // Search returns up to limit shows for query, best first. The last word may be incomplete.
 func (s *Searcher) Search(ctx context.Context, query string, limit int) ([]Show, error) {
-	words := split(query)
+	words := text.Split(query)
 	if len(words) == 0 || limit <= 0 {
 		return nil, nil
 	}
@@ -135,7 +136,23 @@ func (s *Searcher) Search(ctx context.Context, query string, limit int) ([]Show,
 		// What was actually typed stays ahead of the guesses.
 		shows = unique(append(shows, byScore(guessed)...))
 	}
+	raiseExact(shows, strings.Join(words, " "))
 	return shows[:min(limit, len(shows))], nil
+}
+
+// exactBy is the lowest place for the best show whose title is the query.
+const exactBy = 5
+
+// raiseExact moves the best show titled exactly name up to place exactBy, if it is lower. For a
+// common word, hundreds of better known shows have titles that only start with it.
+func raiseExact(shows []Show, name string) {
+	at := slices.IndexFunc(shows, func(sh Show) bool { return text.Key(sh.Title) == name })
+	if at < exactBy {
+		return
+	}
+	exact := shows[at]
+	copy(shows[exactBy:at+1], shows[exactBy-1:at])
+	shows[exactBy-1] = exact
 }
 
 type scored struct {
@@ -172,7 +189,8 @@ func byScore(found []scored) []Show {
 }
 
 // match collects candidate ids. Each field is queried separately so that a common word in
-// descriptions cannot crowd out title and author matches.
+// descriptions cannot crowd out title and author matches, and whole titles are looked up so that
+// better known shows whose titles only start with the words cannot crowd out an exact match.
 func (s *Searcher) match(ctx context.Context, words []string) ([]any, error) {
 	// words hold only letters and digits, so quoting them is enough to stop them being
 	// read as query syntax.
@@ -190,9 +208,8 @@ func (s *Searcher) match(ctx context.Context, words []string) ([]any, error) {
 
 	seen := map[int64]bool{}
 	var ids []any
-	collect := func(query string) error {
-		rows, err := s.db.QueryContext(ctx,
-			"SELECT rowid FROM shows_fts WHERE shows_fts MATCH ? ORDER BY rowid LIMIT ?", query, candidates)
+	collect := func(query, arg string) error {
+		rows, err := s.db.QueryContext(ctx, query, arg, candidates)
 		if err != nil {
 			return fmt.Errorf("search index: %w", err)
 		}
@@ -209,8 +226,11 @@ func (s *Searcher) match(ctx context.Context, words []string) ([]any, error) {
 		}
 		return rows.Err()
 	}
+	if err := collect("SELECT show FROM titles WHERE name = ? ORDER BY show LIMIT ?", strings.Join(words, " ")); err != nil {
+		return nil, err
+	}
 	for _, q := range queries {
-		if err := collect(q); err != nil {
+		if err := collect("SELECT rowid FROM shows_fts WHERE shows_fts MATCH ? ORDER BY rowid LIMIT ?", q); err != nil {
 			return nil, err
 		}
 	}
@@ -246,7 +266,7 @@ func unique(shows []Show) []Show {
 	seen := map[string]bool{}
 	out := shows[:0]
 	for _, sh := range shows {
-		key := strings.Join(split(sh.Title), " ") + "\x00" + strings.Join(split(sh.Author), " ")
+		key := text.Key(sh.Title) + "\x00" + text.Key(sh.Author)
 		if !seen[key] {
 			seen[key] = true
 			out = append(out, sh)

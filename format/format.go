@@ -13,7 +13,7 @@ import (
 // Version is the layout this code builds and reads. Raise it whenever the importer changes what
 // it writes: the tables, the index, or which shows are kept and in what order. Databases from
 // before versions were recorded read as 0.
-const Version = 1
+const Version = 2
 
 // Mark records Version in db.
 func Mark(db *sql.DB) error {
