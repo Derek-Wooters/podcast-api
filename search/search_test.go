@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -178,6 +179,46 @@ func TestSearchRemovesRepeatedListings(t *testing.T) {
 	s := open(t, []fixture{same, same})
 	if got := titles(t, s, "daily news", 10); !slices.Equal(got, []string{"Daily News"}) {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestSearchPrefersTheTitleToAPassingMention(t *testing.T) {
+	shows := []fixture{{"Quiet Harbor", "Jo", "", 0, 1, 2000 * day}}
+	for i := range 5 {
+		shows = append(shows, fixture{fmt.Sprintf("Big Hit %d", i), "Net",
+			"This week we talk about many things and then visit a quiet harbor", 10, 1000, day})
+	}
+	if got := titles(t, open(t, shows), "quiet harbor", 10); len(got) != 6 || got[0] != "Quiet Harbor" {
+		t.Errorf("got %v, want Quiet Harbor first", got)
+	}
+}
+
+func TestSearchFindsAnExactTitleAmongManyLongerOnes(t *testing.T) {
+	shows := []fixture{{"Désign!", "Jo", "", 0, 12, 20 * day}}
+	for i := range candidates + 50 {
+		shows = append(shows, fixture{fmt.Sprintf("Design Matters %d", i), "Net", "", 1, 10, day})
+	}
+	if got := titles(t, open(t, shows), "design", 10); len(got) != 10 || got[0] != "Désign!" {
+		t.Errorf("got %v, want Désign! first", got)
+	}
+}
+
+func TestSearchKeepsAnExactTitleNearTheTop(t *testing.T) {
+	shows := []fixture{{"News", "Jo", "", 0, 1, 2000 * day}}
+	for i := range 60 {
+		shows = append(shows, fixture{fmt.Sprintf("News Hour %d", i), "Net", "", 10, 1000, day})
+	}
+	s := open(t, shows)
+	got := titles(t, s, "news", 50)
+	if len(got) != 50 || got[exactBy-1] != "News" {
+		t.Fatalf("got %v, want News in place %d", got, exactBy)
+	}
+	seen := map[string]bool{}
+	for _, title := range got {
+		if seen[title] {
+			t.Errorf("%q is listed twice", title)
+		}
+		seen[title] = true
 	}
 }
 

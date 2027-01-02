@@ -5,46 +5,25 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
-	"golang.org/x/text/unicode/norm"
+	"podcast_api/text"
 )
 
-// split lowercases text and breaks it into words the same way the index does. Accents are removed
-// from Latin letters only: in other scripts the index keeps marked letters such as й, が and 한 whole.
-func split(text string) []string {
-	var b strings.Builder
-	for _, r := range norm.NFC.String(strings.ToLower(text)) {
-		switch {
-		case r >= 0x0300 && r <= 0x036F: // an accent that does not combine with its letter
-		case unicode.Is(unicode.Latin, r):
-			base, _ := utf8.DecodeRuneInString(norm.NFD.String(string(r)))
-			b.WriteRune(base)
-		case unicode.IsLetter(r) || unicode.IsNumber(r):
-			b.WriteRune(r)
-		default:
-			b.WriteByte(' ')
-		}
-	}
-	return strings.Fields(b.String())
-}
-
-// phraseAt returns where words appear in order in text, or -1. The last word may be a prefix.
-func phraseAt(text, words []string) int {
+// phraseAt returns where words appear in order in a text, or -1. The last word may be a prefix.
+func phraseAt(in, words []string) int {
 	last := len(words) - 1
-	for i := 0; i+last < len(text); i++ {
-		if slices.Equal(text[i:i+last], words[:last]) && strings.HasPrefix(text[i+last], words[last]) {
+	for i := 0; i+last < len(in); i++ {
+		if slices.Equal(in[i:i+last], words[:last]) && strings.HasPrefix(in[i+last], words[last]) {
 			return i
 		}
 	}
 	return -1
 }
 
-func containsAll(text, words []string) bool {
+func containsAll(in, words []string) bool {
 	for i, w := range words {
 		prefix := i == len(words)-1
-		if !slices.ContainsFunc(text, func(t string) bool {
+		if !slices.ContainsFunc(in, func(t string) bool {
 			return t == w || prefix && strings.HasPrefix(t, w)
 		}) {
 			return false
@@ -53,9 +32,17 @@ func containsAll(text, words []string) bool {
 	return true
 }
 
+const (
+	passing = 18 // below this, the words are only mentioned in passing
+
+	// passingQuality is how much quality counts then. At this weight the most popular show cannot
+	// pass one whose title is the query: 14 + 0.4 * 94 is less than 50 + the least quality, 2.4.
+	passingQuality = 0.4
+)
+
 // relevance says how well the words match, judged by the best field they appear in.
 func relevance(sh Show, words []string) float64 {
-	title, author := split(sh.Title), split(sh.Author)
+	title, author := text.Split(sh.Title), text.Split(sh.Author)
 	best := 4.0 // matched, but only as scattered words
 
 	switch at := phraseAt(title, words); {
@@ -74,7 +61,7 @@ func relevance(sh Show, words []string) float64 {
 	case containsAll(append(slices.Clone(title), author...), words):
 		best = max(best, 18)
 	}
-	switch at := phraseAt(split(sh.Description), words); {
+	switch at := phraseAt(text.Split(sh.Description), words); {
 	case at >= 0 && at < 5:
 		best = max(best, 20) // a show that opens with the name is usually about it
 	case at >= 0:
@@ -99,5 +86,9 @@ func quality(sh Show, now time.Time) float64 {
 }
 
 func score(sh Show, words []string, now time.Time) float64 {
-	return relevance(sh, words) + quality(sh, now)
+	r, q := relevance(sh, words), quality(sh, now)
+	if r < passing {
+		q *= passingQuality
+	}
+	return r + q
 }

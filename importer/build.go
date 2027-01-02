@@ -4,14 +4,16 @@ package importer
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"log"
 	"os"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 
 	"podcast_api/format"
+	"podcast_api/text"
 )
 
 // maxDescription is how many characters of each description are kept for searching.
@@ -64,7 +66,17 @@ ORDER BY coalesce(popularityScore, 0) DESC,
 	episodeCount DESC,
 	id`
 
-// indexStatements build the text index, and the word list used to correct misspellings.
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("title_key", 1,
+		func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+			title, _ := args[0].(string)
+			return text.Key(title), nil
+		})
+}
+
+// indexStatements build the text index, the word list used to correct misspellings, and the list
+// of whole titles. The text index cannot tell a title that is exactly the query from one that only
+// starts with it.
 var indexStatements = []string{
 	`CREATE VIRTUAL TABLE shows_fts USING fts5(title, author, owner, description,
 		content='shows', content_rowid='id',
@@ -74,6 +86,8 @@ var indexStatements = []string{
 	`CREATE TABLE words (term TEXT PRIMARY KEY, docs INTEGER NOT NULL) WITHOUT ROWID`,
 	`INSERT INTO words SELECT term, sum(doc) FROM temp.vocab
 		WHERE col IN ('title', 'author') GROUP BY term HAVING sum(doc) >= 2`,
+	`CREATE TABLE titles (name TEXT NOT NULL, show INTEGER NOT NULL, PRIMARY KEY (name, show)) WITHOUT ROWID`,
+	`INSERT INTO titles SELECT title_key(title) AS name, id FROM shows WHERE name <> '' ORDER BY name, id`,
 }
 
 // Build writes the search database to outPath from the dump at dumpPath and returns the number
