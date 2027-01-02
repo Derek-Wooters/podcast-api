@@ -6,5 +6,16 @@ ExecStart=%h/podcast-api/bin/server -db %h/podcast-api/data/shows.db
 Restart=on-failure
 RestartSec=5
 
+# The server can be reached from the internet. These limits work everywhere; sandbox.conf adds the
+# ones that hide your files, where the system allows it.
+NoNewPrivileges=yes
+MemoryMax=1G
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
 [Install]
 WantedBy=default.target
