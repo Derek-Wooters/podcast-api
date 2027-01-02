@@ -123,6 +123,17 @@ keeps going is banned for 1 minute, then 10 minutes, 1 hour and 24 hours. Bans a
 restarting the server clears them. At most 8 searches run at once. To change these, edit the
 constants in `routes/limit.go`.
 
+## Isolation
+
+The service cannot gain privileges, and may use at most 1 GB of memory. Where the system allows it,
+the server also sees nothing of your home folder except its own `bin` and `data`, and cannot write
+to any file. `deploy.sh` tries this first, and warns if it has to leave it out because users may
+not create namespaces, as on some Ubuntu systems. To see whether it is on:
+
+    systemctl --user show podcast-api -p ProtectHome
+
+`tmpfs` means it is. This covers the server only, not the weekly update, which needs to write.
+
 ## Logs and privacy
 
 The server logs each request with the caller's address, but not what they searched for. To log
