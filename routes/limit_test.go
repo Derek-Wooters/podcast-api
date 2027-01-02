@@ -75,11 +75,11 @@ func TestSearchesRunningAtOnceAreLimited(t *testing.T) {
 	b := blocked{make(chan struct{}), make(chan struct{})}
 	h := New(b, false)
 	done := make(chan int)
-	for range maxInFlight {
-		go func() { done <- from(h, "127.0.0.1:1000", "", "/search?term=a") }()
+	for i := range maxInFlight {
+		go func() { done <- from(h, fmt.Sprintf("203.0.113.%d:1000", i), "", "/search?term=a") }()
 		<-b.entered
 	}
-	if code := from(h, "127.0.0.1:1000", "", "/search?term=a"); code != http.StatusServiceUnavailable {
+	if code := from(h, "198.51.100.1:1000", "", "/search?term=a"); code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d", code)
 	}
 	close(b.release)
@@ -87,6 +87,35 @@ func TestSearchesRunningAtOnceAreLimited(t *testing.T) {
 		if code := <-done; code != http.StatusOK {
 			t.Errorf("running search: status = %d", code)
 		}
+	}
+}
+
+func TestOneAddressCannotUseEverySearch(t *testing.T) {
+	b := blocked{make(chan struct{}), make(chan struct{})}
+	h := New(b, false)
+	done := make(chan int)
+	search := func(remote string) {
+		go func() { done <- from(h, remote, "", "/search?term=a") }()
+		<-b.entered
+	}
+	for range maxPerClient {
+		search("203.0.113.1:1000")
+	}
+	if code := from(h, "203.0.113.1:1000", "", "/search?term=a"); code != http.StatusTooManyRequests {
+		t.Errorf("one more from the same address: status = %d", code)
+	}
+	search("203.0.113.2:1000") // another address still gets in
+	close(b.release)
+	for range maxPerClient + 1 {
+		if code := <-done; code != http.StatusOK {
+			t.Errorf("running search: status = %d", code)
+		}
+	}
+
+	// Finished searches make room again.
+	go func() { <-b.entered }()
+	if code := from(h, "203.0.113.1:1000", "", "/search?term=a"); code != http.StatusOK {
+		t.Errorf("after the others finished: status = %d", code)
 	}
 }
 

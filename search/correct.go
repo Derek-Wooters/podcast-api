@@ -11,26 +11,33 @@ import (
 const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
 
 // correct suggests other readings of words. The commonest word one typo away is often not the
-// one meant, so each of a few is tried in turn, followed by all the commonest ones together.
+// one meant, so each of a few is tried in turn, followed by all the commonest ones together. Every
+// reading is a search of its own, so there are at most maxGuesses, shared evenly between the words.
 func (s *Searcher) correct(ctx context.Context, words []string) ([][]string, error) {
-	var variants [][]string
+	better := make([][]string, len(words))
 	best := slices.Clone(words)
 	changed := 0
 	for i, w := range words {
-		better, err := s.alternatives(ctx, w)
-		if err != nil {
+		var err error
+		if better[i], err = s.alternatives(ctx, w); err != nil {
 			return nil, err
 		}
-		for _, b := range better {
-			v := slices.Clone(words)
-			v[i] = b
-			variants = append(variants, v)
-		}
-		if len(better) > 0 {
-			best[i] = better[0]
+		if len(better[i]) > 0 {
+			best[i] = better[i][0]
 			changed++
 		}
 	}
+	var variants [][]string
+	for n := range guesses {
+		for i := range words {
+			if n < len(better[i]) {
+				v := slices.Clone(words)
+				v[i] = better[i][n]
+				variants = append(variants, v)
+			}
+		}
+	}
+	variants = variants[:min(len(variants), maxGuesses-1)]
 	if changed > 1 {
 		variants = append(variants, best)
 	}

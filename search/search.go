@@ -19,9 +19,10 @@ import (
 const (
 	candidates = 200 // best-quality matches read from each field before ranking
 	maxWords   = 10
-	fewResults = 5 // fewer than this and misspellings are corrected
-	guesses    = 5 // corrections tried for each unusual word
-	poolSize   = 4 // database connections
+	fewResults = 5  // fewer than this and misspellings are corrected
+	guesses    = 5  // corrections tried for each unusual word
+	maxGuesses = 12 // corrected queries tried in all; enough for every guess at two words
+	poolSize   = 4  // database connections
 )
 
 // Show is one podcast in the search results.

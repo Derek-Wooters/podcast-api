@@ -19,6 +19,7 @@ const (
 	burstPerClient = 20   // allows for searching while the user types
 	maxClients     = 4096 // addresses remembered at once
 	maxInFlight    = 8    // searches running at once, from everyone
+	maxPerClient   = 2    // searches running at once from one address, so it cannot use them all
 
 	// An address that keeps going after being refused is banned.
 	refusalsBeforeBan = 20
@@ -35,6 +36,7 @@ type client struct {
 	windowStart time.Time
 	bans        int
 	bannedUntil time.Time
+	running     int
 }
 
 type guard struct {
@@ -78,6 +80,23 @@ func (g *guard) check(key string) (ok bool, wait time.Duration) {
 	return false, wait
 }
 
+// start reserves one of key's running searches. Call done when the search ends. Being refused here
+// does not count towards a ban: a slow server can cause it as easily as the caller.
+func (g *guard) start(key string) (done func(), ok bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	c := g.find(key, g.now())
+	if c.running >= maxPerClient {
+		return nil, false
+	}
+	c.running++
+	return func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		c.running--
+	}, true
+}
+
 // find returns the record for key, making room for a new one without lifting bans. If every
 // record is a current ban, the new address is limited but not remembered.
 func (g *guard) find(key string, now time.Time) *client {
@@ -85,10 +104,10 @@ func (g *guard) find(key string, now time.Time) *client {
 		return c
 	}
 	if len(g.clients) >= maxClients {
-		g.drop(func(c *client) bool { return c.bans == 0 })
+		g.drop(func(c *client) bool { return c.bans == 0 && c.running == 0 })
 	}
 	if len(g.clients) >= maxClients {
-		g.drop(func(c *client) bool { return !now.Before(c.bannedUntil) })
+		g.drop(func(c *client) bool { return !now.Before(c.bannedUntil) && c.running == 0 })
 	}
 	c := &client{limiter: rate.NewLimiter(ratePerClient, burstPerClient)}
 	if len(g.clients) < maxClients {
@@ -123,13 +142,20 @@ func limitSearches(g *guard) gin.HandlerFunc {
 	running := make(chan struct{}, maxInFlight)
 
 	return func(c *gin.Context) {
-		if ok, wait := g.check(clientKey(c.ClientIP())); !ok {
+		key := clientKey(c.ClientIP())
+		if ok, wait := g.check(key); !ok {
 			if wait > 0 {
 				c.Header("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 			}
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"message": "too many searches"})
 			return
 		}
+		done, ok := g.start(key)
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"message": "too many searches"})
+			return
+		}
+		defer done()
 		select {
 		case running <- struct{}{}:
 			defer func() { <-running }()
