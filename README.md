@@ -120,8 +120,9 @@ cannot be read. It is not rate limited.
 
 Each address (each `/64` for IPv6) may search 5 times a second, with bursts of 20. An address that
 keeps going is banned for 1 minute, then 10 minutes, 1 hour and 24 hours. Bans are logged, and
-restarting the server clears them. At most 8 searches run at once. To change these, edit the
-constants in `routes/limit.go`.
+restarting the server clears them. At most 8 searches run at once, and 2 from one address; more are
+refused with 429, which does not count towards a ban. To change these, edit the constants in
+`routes/limit.go`.
 
 ## Logs and privacy
 

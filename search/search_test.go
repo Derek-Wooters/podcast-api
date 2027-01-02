@@ -151,6 +151,34 @@ func TestSearchTriesMoreThanTheCommonestCorrection(t *testing.T) {
 	}
 }
 
+func TestCorrectionsAreLimited(t *testing.T) {
+	var shows []fixture
+	var typos []string
+	for _, stem := range []string{"alph", "brav", "delt", "gamm", "omeg", "sigm", "thet", "kapp", "lambd", "zebr"} {
+		for _, end := range "bcdefg" {
+			shows = append(shows, fixture{stem + string(end) + " one", "A", "", 1, 2, day},
+				fixture{stem + string(end) + " two", "A", "", 1, 2, day})
+		}
+		typos = append(typos, stem+"z")
+	}
+	s := open(t, shows)
+	for n, want := range map[int]int{1: guesses, 2: 2*guesses + 1, 10: maxGuesses} {
+		words := typos[:n]
+		got, err := s.correct(context.Background(), words)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != want {
+			t.Errorf("%d words: %d corrected queries, want %d", n, len(got), want)
+		}
+		for i, w := range words {
+			if !slices.ContainsFunc(got, func(v []string) bool { return v[i] != w }) {
+				t.Errorf("%d words: %q was never corrected", n, w)
+			}
+		}
+	}
+}
+
 func TestSearchLimitAndNoMatches(t *testing.T) {
 	s := open(t, fixtures)
 	if got := titles(t, s, "michael lewis", 2); len(got) != 2 {

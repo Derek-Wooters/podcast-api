@@ -79,6 +79,21 @@ func TestNewAddressesDoNotLiftBans(t *testing.T) {
 	}
 }
 
+func TestNewAddressesDoNotResetRunningSearches(t *testing.T) {
+	g, _ := testGuard()
+	for range maxPerClient {
+		if _, ok := g.start("a"); !ok {
+			t.Fatal("refused too early")
+		}
+	}
+	for i := range maxClients * 2 {
+		g.check(fmt.Sprint(i))
+	}
+	if _, ok := g.start("a"); ok {
+		t.Error("running searches were forgotten")
+	}
+}
+
 func TestIPv6AddressesShareTheirNetworksLimit(t *testing.T) {
 	if clientKey("2001:db8:1:2::1") != clientKey("2001:db8:1:2:ffff::9") {
 		t.Error("same /64 counted separately")
